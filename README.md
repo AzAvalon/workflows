@@ -6,7 +6,8 @@
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=AzAvalon_workflows&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=AzAvalon_workflows)
 
 Reusable GitHub Actions workflows. They run only on GitHub-hosted
-runners `ubuntu-26.04` (x64) and `ubuntu-26.04-arm` (arm64). Images and
+runners `ubuntu-26.04` (x64) and `ubuntu-26.04-arm` (arm64), except the
+Python wheel builds (see below). Images and
 Helm charts go to the GitHub Container Registry (`ghcr.io`) by default.
 Nothing uses AWS.
 
@@ -26,6 +27,7 @@ kubectl, yq, jq and Git LFS, so the workflows install very little.
 | `_clippy_sonar.yml`      | Produces a clippy report for SonarCloud.                                      |
 | `_sonarcloud.yml`        | Sends coverage and clippy reports to SonarCloud.                              |
 | `_publish_cargo.yml`     | Publishes a crate to crates.io.                                               |
+| `_publish_pypi.yml`      | Builds and tests the wheels of a maturin project on Linux, macOS and Windows, and the source distribution, for the caller to publish to PyPI. |
 | `_pre_commit.yml`        | Checks the PR title and runs the pre-commit hooks with prek. Rust and Python versions are inputs. |
 | `_release.yml`           | Runs semantic-release.                                                        |
 | `_cache_cleanup.yml`     | Deletes old Actions caches of a branch.                                       |
@@ -33,7 +35,9 @@ kubectl, yq, jq and Git LFS, so the workflows install very little.
 | `_pr_packages_cleanup.yml` | Deletes the GHCR images and charts of a closed PR.                          |
 
 Every workflow takes a `runner` input (default `ubuntu-26.04`) except
-`_build_push_docker.yml`, which picks the runner from each platform.
+`_build_push_docker.yml`, which picks the runner from each platform. In
+`_publish_pypi.yml` it is the runner of the source distribution; each
+wheel runs on the runner its `platforms` entry names.
 
 ## Docker images
 
@@ -106,6 +110,49 @@ jobs:
       env-secrets: |
         AWS_ACCESS_KEY_ID=${{ secrets.TEST_AWS_ACCESS_KEY_ID }}
         AWS_SECRET_ACCESS_KEY=${{ secrets.TEST_AWS_SECRET_ACCESS_KEY }}
+```
+
+## Python packages
+
+`_publish_pypi.yml` builds one wheel per entry of its `platforms` input
+(by default Linux x64 and arm64 in the manylinux 2_28 container, macOS
+arm64 and Windows x64), tests each wheel with `test-cmd` if given, and
+builds the source distribution. This is the one workflow that uses macOS
+and Windows runners: a wheel for those systems has to be built and tested
+on them, maturin cannot do it from Linux.
+
+It does not upload to PyPI. PyPI trusted publishing refuses a reusable
+workflow, so the upload is a short job in the caller's own workflow. Set
+up the trusted publisher on PyPI with the caller's workflow file and
+environment.
+
+```yaml
+jobs:
+  wheels:
+    uses: AzAvalon/workflows/.github/workflows/_publish_pypi.yml@<sha>
+    permissions:
+      contents: read
+    with:
+      test-cmd: python -m pytest tests -q
+      test-requirements: pytest>=8
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  publish-pypi:
+    needs: wheels
+    if: ${{ github.event_name == 'release' }}
+    runs-on: ubuntu-26.04
+    environment: pypi
+    permissions:
+      id-token: write # trusted publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: pypi-*
+          merge-multiple: true
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 ```
 
 ## Cleaning up PR packages

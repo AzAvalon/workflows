@@ -1,0 +1,9 @@
+[package]
+name = "workflows-ci-dummy-py"
+version = "0.0.0"
+edition = "2024"
+description = "Dummy binary for the Python wheel builds in CI"
+license = "MIT"
+publish = false
+
+[workspace]

@@ -1,0 +1,13 @@
+# Dummy package for the Python wheel builds in CI (_publish_pypi.yml).
+[build-system]
+requires = ["maturin>=1.16,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "workflows-ci-dummy-py"
+version = "0.0.0"
+description = "Dummy binary for the Python wheel builds in CI"
+requires-python = ">=3.11"
+
+[tool.maturin]
+bindings = "bin"

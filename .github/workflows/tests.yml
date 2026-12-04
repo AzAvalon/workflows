@@ -110,6 +110,18 @@ jobs:
     secrets:
       github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
+  # Every platform of the default matrix, macOS and Windows included.
+  publish-pypi:
+    uses: ./.github/workflows/_publish_pypi.yml
+    permissions:
+      contents: read
+    with:
+      manifest-path: python/Cargo.toml
+      test-cmd: workflows-ci-dummy-py
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
   integration-tests:
     needs:
       - build-push-docker

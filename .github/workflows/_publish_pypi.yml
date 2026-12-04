@@ -1,0 +1,287 @@
+name: Build Python Wheels
+
+# Builds the wheels of a maturin project (PyO3 or bin bindings) on each
+# platform of a matrix, tests them, builds the source distribution, and
+# uploads everything as artifacts named <artifact-prefix>-*.
+#
+# It does not upload to PyPI: PyPI trusted publishing does not accept a
+# reusable workflow (pypa/gh-action-pypi-publish, warehouse#11096). The
+# caller downloads the artifacts and publishes them in a job of its own
+# workflow; the README shows that job.
+#
+# macOS and Windows wheels need macOS and Windows runners: maturin cannot
+# cross-compile them from Linux with their system libraries.
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: "Runner label of the source distribution job: ubuntu-26.04 or ubuntu-26.04-arm. The wheels run on the runners of the platforms input"
+        required: false
+        type: string
+        default: ubuntu-26.04
+      platforms:
+        description: >-
+          JSON list of the wheels to build. Each entry: os (runner label), target (Rust target),
+          and optionally manylinux (for example 2_28; Linux builds then run in the manylinux container),
+          before (script run in that container before the build) and macos_target (MACOSX_DEPLOYMENT_TARGET)
+        required: false
+        type: string
+        default: >-
+          [
+            {"os": "ubuntu-26.04", "target": "x86_64-unknown-linux-gnu", "manylinux": "2_28"},
+            {"os": "ubuntu-26.04-arm", "target": "aarch64-unknown-linux-gnu", "manylinux": "2_28"},
+            {"os": "macos-15", "target": "aarch64-apple-darwin", "macos_target": "11.0"},
+            {"os": "windows-2025", "target": "x86_64-pc-windows-msvc"}
+          ]
+      manifest-path:
+        description: "Cargo.toml of the Python package (maturin --manifest-path). Empty uses pyproject.toml's [tool.maturin] or ./Cargo.toml"
+        required: false
+        type: string
+        default: ""
+      maturin-args:
+        description: "Arguments of maturin build, before --out dist (for example --release --features foo)"
+        required: false
+        type: string
+        default: "--release"
+      maturin-version:
+        description: "maturin version, like v1.16.0"
+        required: false
+        type: string
+        # renovate: datasource=github-releases depName=PyO3/maturin
+        default: "v1.16.0"
+      rust-toolchain:
+        description: "Rust toolchain on macOS and Windows. A rust-toolchain.toml in the repository wins"
+        required: false
+        type: string
+        default: stable
+      python-versions:
+        description: "CPython versions the macOS and Windows wheels are built for, space separated. For an abi3 wheel, give the oldest one only. Linux builds use the interpreters of the manylinux container"
+        required: false
+        type: string
+        default: "3.11"
+      sdist:
+        description: "Also build the source distribution"
+        required: false
+        type: boolean
+        default: true
+      pre-build-cmd:
+        description: "Command run on the runner before each wheel build (bash, also on Windows; RUNNER_OS tells the platform)"
+        required: false
+        type: string
+        default: ""
+      install-tools:
+        description: "Tools installed before the build with taiki-e/install-action, comma separated (for example cargo-about@0.9.3)"
+        required: false
+        type: string
+        default: ""
+      test-cmd:
+        description: "Command that tests each wheel, run in a virtual environment where the wheel is installed (for example python -m pytest tests -q). Empty skips the tests"
+        required: false
+        type: string
+        default: ""
+      test-python-versions:
+        description: "CPython versions the wheels are tested on, space separated. Empty means python-versions"
+        required: false
+        type: string
+        default: ""
+      test-requirements:
+        description: "Extra packages installed for the tests, space separated (for example pytest>=8)"
+        required: false
+        type: string
+        default: ""
+      artifact-prefix:
+        description: "Prefix of the artifact names: <prefix>-wheel-<target> and <prefix>-sdist"
+        required: false
+        type: string
+        default: pypi
+      github-client-id:
+        description: "Client ID of the GitHub App that mints the job token"
+        required: true
+        type: string
+      github-app-repositories:
+        description: "Repository names (same owner) the token covers, comma separated. Empty means the calling repository only; when set, list the calling repository too"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      github-private-key:
+        description: "Private key (PEM) of the GitHub App"
+        required: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  wheels:
+    name: Wheel ${{ matrix.platform.target }}
+    runs-on: ${{ matrix.platform.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platforms) }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ inputs.github-client-id }}
+          private-key: ${{ secrets.github-private-key }}
+          repositories: ${{ inputs.github-app-repositories }}
+          permission-contents: read
+
+      - name: Cargo Github credentials
+        env:
+          TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${TOKEN}@github.com".insteadOf https://github.com
+
+      - name: Install Rust toolchain
+        if: ${{ runner.os != 'Linux' }}
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ inputs.rust-toolchain }}
+
+      # No cache: published files are built from scratch, never from a cache
+      # another workflow or a pull request could have written.
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
+      - name: Install tools
+        if: ${{ inputs.install-tools != '' }}
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: ${{ inputs.install-tools }}
+
+      # On Linux maturin builds in the manylinux container, which has the
+      # interpreters; on macOS and Windows it builds natively against the
+      # interpreters installed here.
+      - name: Prepare build
+        id: prepare
+        env:
+          MANIFEST_PATH: ${{ inputs.manifest-path }}
+          MATURIN_ARGS: ${{ inputs.maturin-args }}
+          PYTHON_VERSIONS: ${{ inputs.python-versions }}
+          MACOS_TARGET: ${{ matrix.platform.macos_target }}
+        run: |
+          set -euo pipefail
+          args="${MATURIN_ARGS} --out dist"
+          [ -n "${MANIFEST_PATH}" ] && args+=" --manifest-path ${MANIFEST_PATH}"
+          if [ "${RUNNER_OS}" != "Linux" ]; then
+            interpreters=""
+            for v in ${PYTHON_VERSIONS}; do
+              uv python install "${v}"
+              interpreters+=" $(uv python find "${v}")"
+            done
+            args+=" --interpreter${interpreters}"
+          fi
+          [ -n "${MACOS_TARGET}" ] && echo "MACOSX_DEPLOYMENT_TARGET=${MACOS_TARGET}" >> "$GITHUB_ENV"
+          echo "args=${args}" >> "$GITHUB_OUTPUT"
+          echo "maturin build ${args}"
+
+      - name: Pre-build
+        if: ${{ inputs.pre-build-cmd != '' }}
+        run: ${{ inputs.pre-build-cmd }}
+
+      # The manylinux container does not see the runner's git config: the
+      # before script gives it the App token for private git dependencies.
+      - name: Build wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        env:
+          GITHUB_APP_TOKEN: ${{ steps.generate-token.outputs.token }}
+        with:
+          maturin-version: ${{ inputs.maturin-version }}
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux || '' }}
+          docker-options: -e GITHUB_APP_TOKEN
+          before-script-linux: |
+            printf '[url "https://x-access-token:%s@github.com"]\n\tinsteadOf = https://github.com\n' "${GITHUB_APP_TOKEN}" >> "${HOME}/.gitconfig"
+            ${{ matrix.platform.before || '' }}
+          args: ${{ steps.prepare.outputs.args }}
+
+      - name: Test wheel
+        if: ${{ inputs.test-cmd != '' }}
+        env:
+          PYTHON_VERSIONS: ${{ inputs.test-python-versions || inputs.python-versions }}
+          TEST_REQUIREMENTS: ${{ inputs.test-requirements }}
+          TEST_CMD: ${{ inputs.test-cmd }}
+          VENV_BIN: ${{ runner.os == 'Windows' && 'Scripts' || 'bin' }}
+        run: |
+          set -euo pipefail
+          for v in ${PYTHON_VERSIONS}; do
+            # The wheel of that CPython, else the abi3 or pure one.
+            tag="cp${v//./}"
+            wheel="$(find dist -name "*-${tag}-${tag}*.whl" | head -n 1)"
+            [ -z "${wheel}" ] && wheel="$(find dist -name '*.whl' | head -n 1)"
+            echo "::group::CPython ${v}: ${wheel}"
+            venv="${RUNNER_TEMP}/venv-${v}"
+            uv venv --python "${v}" "${venv}"
+            # shellcheck disable=SC2086
+            uv pip install --python "${venv}/${VENV_BIN}/python" "${wheel}" ${TEST_REQUIREMENTS}
+            (
+              # shellcheck disable=SC1090,SC1091
+              . "${venv}/${VENV_BIN}/activate"
+              eval "${TEST_CMD}"
+            )
+            echo "::endgroup::"
+          done
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-wheel-${{ matrix.platform.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 5
+
+  sdist:
+    name: Source distribution
+    if: ${{ inputs.sdist }}
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ inputs.github-client-id }}
+          private-key: ${{ secrets.github-private-key }}
+          repositories: ${{ inputs.github-app-repositories }}
+          permission-contents: read
+
+      - name: Cargo Github credentials
+        env:
+          TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${TOKEN}@github.com".insteadOf https://github.com
+
+      - name: Build sdist
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: ${{ inputs.maturin-version }}
+          command: sdist
+          args: --out dist ${{ inputs.manifest-path != '' && format('--manifest-path {0}', inputs.manifest-path) || '' }}
+
+      - name: Upload sdist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 5

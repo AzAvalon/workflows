@@ -21,7 +21,7 @@ kubectl, yq, jq and Git LFS, so the workflows install very little.
 | `_publish_chart.yml`     | Packages a Helm chart and pushes it to GHCR as an OCI artifact.              |
 | `_tests_chart.yml`       | `helm lint`, `helm template` and `kubeconform` on a chart.                    |
 | `_integration_tests.yml` | Installs the chart in a kind cluster on the runner and waits until it is ready. |
-| `_tests_app.yml`         | Runs `make` setup/test targets with optional service containers, uploads coverage and JUnit reports. |
+| `_tests_app.yml`         | Runs `make` setup/test targets with optional service containers and environment variables, uploads coverage and JUnit reports. |
 | `_clippy.yml`            | Runs clippy `--fix` and rustfmt, opens an automatic PR with the changes.     |
 | `_clippy_sonar.yml`      | Produces a clippy report for SonarCloud.                                      |
 | `_sonarcloud.yml`        | Sends coverage and clippy reports to SonarCloud.                              |
@@ -80,6 +80,34 @@ jobs:
 A new GHCR package starts private. Make it public once in its package
 settings if anyone outside the organization pulls it.
 
+## Test environment variables
+
+`_tests_app.yml` passes environment variables to the setup, test and
+post-test commands, and to no other step. Put plain values in the `env`
+input and secret ones in the `env-secrets` secret, one `KEY=VALUE` per
+line. `env-secrets` may also be a JSON object, for values on several
+lines. Secret values are masked in the logs. A key in both takes the
+secret's value.
+
+```yaml
+jobs:
+  tests:
+    uses: AzAvalon/workflows/.github/workflows/_tests_app.yml@<sha>
+    permissions:
+      contents: read
+    with:
+      test-id: unit
+      env: |
+        AWS_REGION=eu-west-3
+        TEST_BUCKET=my-test-data
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+      env-secrets: |
+        AWS_ACCESS_KEY_ID=${{ secrets.TEST_AWS_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY=${{ secrets.TEST_AWS_SECRET_ACCESS_KEY }}
+```
+
 ## Cleaning up PR packages
 
 Images and charts pushed for a pull request (tags `pr-<N>.*`, chart
@@ -129,6 +157,8 @@ jobs:
 - `cargo-registry-token`: crates.io token. Without it,
   `_publish_cargo.yml` uses crates.io trusted publishing, which must be
   set up on crates.io for the calling repository first.
+- `env-secrets`: optional, the secret environment variables of
+  `_tests_app.yml` tests.
 - `sonar-token`: only for SonarCloud.
 
 ## GitHub App

@@ -75,6 +75,11 @@ on:
         required: false
         type: boolean
         default: false
+      env:
+        description: "Environment variables for the setup, test and post-test commands, one KEY=VALUE per line (dotenv). Not secret: values show in logs"
+        required: false
+        type: string
+        default: ""
       github-client-id:
         description: "Client ID of the GitHub App that mints the job token"
         required: true
@@ -88,6 +93,9 @@ on:
       github-private-key:
         description: "Private key (PEM) of the GitHub App"
         required: true
+      env-secrets:
+        description: "Secret environment variables for the setup, test and post-test commands: dotenv (KEY=VALUE lines) or a JSON object. Values are masked in logs"
+        required: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -99,6 +107,8 @@ jobs:
     container: ${{ inputs.container-image }}
     permissions:
       contents: read
+    env:
+      HAS_ENV_SECRETS: ${{ secrets.env-secrets != '' }}
 
     # Services with an empty image are skipped. Ports are published on
     # localhost when the job runs on the runner itself.
@@ -177,17 +187,101 @@ jobs:
             ${{ inputs.opt-cache-path }}
           key: ${{ inputs.opt-cache-key }}
 
+      # Turns the env input and the env-secrets secret into a shell file that
+      # only the setup, test and post-test steps source, so the secrets do not
+      # reach the other steps and actions of the job. Secret values are masked.
+      - name: Prepare environment
+        if: ${{ inputs.env != '' || env.HAS_ENV_SECRETS == 'true' }}
+        shell: bash
+        env:
+          PLAIN_ENV: ${{ inputs.env }}
+          SECRET_ENV: ${{ secrets.env-secrets }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/app-env.sh"
+          : > "${out}"
+          chmod 600 "${out}"
+
+          # Writes `export KEY='value'` (POSIX quoting, so sh and bash can source it).
+          add() {
+            local key="$1" value="$2" secret="$3"
+            if ! [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+              echo "Invalid variable name: ${key}" >&2
+              exit 1
+            fi
+            case "${key}" in
+              GITHUB_* | RUNNER_* | ACTIONS_*)
+                echo "Reserved variable name: ${key}" >&2
+                exit 1
+                ;;
+            esac
+            if [ "${secret}" = "true" ]; then
+              while IFS= read -r line; do
+                [ -n "${line}" ] && echo "::add-mask::${line}"
+              done <<< "${value}"
+            fi
+            printf "export %s='%s'\n" "${key}" "${value//\'/\'\\\'\'}" >> "${out}"
+          }
+
+          # dotenv: KEY=VALUE per line, optional `export `, blank lines and
+          # # comments skipped, one pair of surrounding quotes removed.
+          # JSON: an object of strings (for values on several lines).
+          parse() {
+            local content="$1" secret="$2" line key value
+            if [[ "${content}" =~ ^[[:space:]]*\{ ]]; then
+              if ! command -v jq > /dev/null; then
+                echo "JSON content needs jq; use dotenv lines instead" >&2
+                exit 1
+              fi
+              local count i
+              count="$(jq -r 'if type == "object" then length else error("not a JSON object") end' <<< "${content}")"
+              for ((i = 0; i < count; i++)); do
+                key="$(jq -r --argjson i "${i}" 'to_entries[$i].key' <<< "${content}")"
+                value="$(jq -r --argjson i "${i}" 'to_entries[$i].value | tostring' <<< "${content}")"
+                add "${key}" "${value}" "${secret}"
+              done
+              return
+            fi
+            while IFS= read -r line || [ -n "${line}" ]; do
+              line="${line%$'\r'}"
+              [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
+              line="${line#"${line%%[![:space:]]*}"}"
+              line="${line#export }"
+              if [[ "${line}" != *=* ]]; then
+                echo "Not a KEY=VALUE line (line hidden, it may hold a secret)" >&2
+                exit 1
+              fi
+              key="${line%%=*}"
+              value="${line#*=}"
+              if [[ "${value}" =~ ^\"(.*)\"$ || "${value}" =~ ^\'(.*)\'$ ]]; then
+                value="${BASH_REMATCH[1]}"
+              fi
+              add "${key}" "${value}" "${secret}"
+            done <<< "${content}"
+          }
+
+          # Sourced in order: a key in both takes the secret's value.
+          parse "${PLAIN_ENV}" false
+          parse "${SECRET_ENV}" true
+          echo "Exported $(grep -c '^export ' "${out}" || true) variables"
+
       - name: Setup CI
         env:
           SCOPED_GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: ${{ inputs.setup-cmd }}
+        run: |
+          if [ -f "${RUNNER_TEMP}/app-env.sh" ]; then . "${RUNNER_TEMP}/app-env.sh"; fi
+          ${{ inputs.setup-cmd }}
 
       - name: Tests
-        run: ${{ inputs.test-cmd }}
+        run: |
+          if [ -f "${RUNNER_TEMP}/app-env.sh" ]; then . "${RUNNER_TEMP}/app-env.sh"; fi
+          ${{ inputs.test-cmd }}
 
       - name: Post Tests
         if: ${{ always() }}
-        run: ${{ inputs.post-test-cmd }}
+        run: |
+          if [ -f "${RUNNER_TEMP}/app-env.sh" ]; then . "${RUNNER_TEMP}/app-env.sh"; fi
+          ${{ inputs.post-test-cmd }}
 
       - name: Rename reports
         if: ${{ always() }}

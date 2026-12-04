@@ -1,0 +1,9 @@
+{
+  "name": "@azavalon/workflows-ci-dummy",
+  "version": "0.0.0",
+  "description": "Dummy package for the npm pack dry run in CI",
+  "license": "MIT",
+  "private": true,
+  "files": ["index.js"],
+  "main": "index.js"
+}

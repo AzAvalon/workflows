@@ -1,0 +1,211 @@
+name: Publish npm Package
+
+# Builds an npm package, packs it, and publishes the tarball to npmjs.com.
+# With dry-run, it only builds and packs (the tarball is kept as an
+# artifact). The caller's trigger decides when a run publishes.
+#
+# Without an npm-token secret it uses npm trusted publishing (GitHub OIDC):
+# on npmjs.com, set the trusted publisher to the calling repository and the
+# caller's workflow file (not this one), and the environment if one is set.
+# npm creates the trusted publisher on an existing package only: the first
+# version needs a token. Public repositories get a provenance statement.
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: "Runner label: ubuntu-26.04 or ubuntu-26.04-arm"
+        required: false
+        type: string
+        default: ubuntu-26.04
+      setup-cmd:
+        description: "Command that installs what the build needs (for example rustup target add wasm32-unknown-unknown)"
+        required: false
+        type: string
+        default: ""
+      install-tools:
+        description: "Tools installed before the build with taiki-e/install-action, comma separated (for example wasm-bindgen@0.2.100)"
+        required: false
+        type: string
+        default: ""
+      build-cmd:
+        description: "Command that builds the package into package-dir (for example make wasm)"
+        required: true
+        type: string
+      package-dir:
+        description: "Directory of the package.json to pack and publish, after the build"
+        required: false
+        type: string
+        default: "."
+      node-version:
+        description: "Node.js version. Trusted publishing needs 22.14 or later"
+        required: false
+        type: string
+        default: "24"
+      npm-version:
+        description: "npm version used to publish. Trusted publishing needs 11.5.1 or later"
+        required: false
+        type: string
+        # renovate: datasource=npm depName=npm
+        default: "12.2.3"
+      npm-tag:
+        description: "npm dist-tag. Empty means the prerelease name of the version (1.2.0-dev.3 gets dev), else latest"
+        required: false
+        type: string
+        default: ""
+      access:
+        description: "npm publish --access: public or restricted"
+        required: false
+        type: string
+        default: public
+      dry-run:
+        description: "Build and pack only, do not publish"
+        required: false
+        type: boolean
+        default: false
+      environment:
+        description: "GitHub environment of the publish job (for example npm, with required reviewers). Empty means none"
+        required: false
+        type: string
+        default: ""
+      pull-lfs:
+        description: "Whether to pull Git LFS objects on checkout"
+        required: false
+        type: boolean
+        default: false
+      github-client-id:
+        description: "Client ID of the GitHub App that mints the job token"
+        required: true
+        type: string
+      github-app-repositories:
+        description: "Repository names (same owner) the token covers, comma separated. Empty means the calling repository only; when set, list the calling repository too"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      github-private-key:
+        description: "Private key (PEM) of the GitHub App"
+        required: true
+      npm-token:
+        description: "npm access token. Empty uses trusted publishing"
+        required: false
+
+jobs:
+  build:
+    name: Build npm package
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          lfs: ${{ inputs.pull-lfs }}
+
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ inputs.github-client-id }}
+          private-key: ${{ secrets.github-private-key }}
+          repositories: ${{ inputs.github-app-repositories }}
+          permission-contents: read
+
+      - name: Cargo Github credentials
+        env:
+          TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${TOKEN}@github.com".insteadOf https://github.com
+
+      # No cache: published files are built from scratch, never from a cache
+      # another workflow or a pull request could have written.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+
+      - name: Install tools
+        if: ${{ inputs.install-tools != '' }}
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: ${{ inputs.install-tools }}
+
+      - name: Setup
+        if: ${{ inputs.setup-cmd != '' }}
+        env:
+          SCOPED_GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: ${{ inputs.setup-cmd }}
+
+      - name: Build
+        run: ${{ inputs.build-cmd }}
+
+      # Lifecycle scripts stay off: build-cmd did the build, and the tarball
+      # checked here is the one published.
+      - name: Pack
+        env:
+          PACKAGE_DIR: ${{ inputs.package-dir }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/npm"
+          mkdir -p "${out}"
+          cd "${PACKAGE_DIR}"
+          npm pack --ignore-scripts --json --pack-destination "${out}" > "${RUNNER_TEMP}/pack.json"
+          jq -r '.[0] | "\(.name)@\(.version): \(.files | length) files, \(.size) bytes packed, \(.unpackedSize) unpacked"' "${RUNNER_TEMP}/pack.json"
+          jq -r '.[0].files[] | "  \(.path) (\(.size) bytes)"' "${RUNNER_TEMP}/pack.json"
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-package-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 5
+
+  publish:
+    name: Publish to npm
+    needs: build
+    if: ${{ !inputs.dry-run }}
+    runs-on: ${{ inputs.runner }}
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write # npm trusted publishing and provenance
+      contents: read
+
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-package-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/npm
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          npm-version: ${{ inputs.npm-version }}
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
+          NPM_TAG: ${{ inputs.npm-tag }}
+          ACCESS: ${{ inputs.access }}
+          # npm refuses provenance for a private repository
+          PROVENANCE: ${{ github.event.repository.visibility == 'public' }}
+        run: |
+          set -euo pipefail
+          tarball="$(find "${RUNNER_TEMP}/npm" -name '*.tgz')"
+          version="$(tar -xOzf "${tarball}" package/package.json | jq -r .version)"
+          tag="${NPM_TAG}"
+          if [ -z "${tag}" ]; then
+            if [[ "${version}" == *-* ]]; then
+              tag="${version#*-}"
+              tag="${tag%%.*}"
+            else
+              tag=latest
+            fi
+          fi
+          args=(publish "${tarball}" --access "${ACCESS}" --tag "${tag}")
+          [ "${PROVENANCE}" = "true" ] && args+=(--provenance)
+          echo "npm ${args[*]}"
+          npm "${args[@]}"

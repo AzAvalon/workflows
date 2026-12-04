@@ -122,6 +122,19 @@ jobs:
     secrets:
       github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
+  publish-npm:
+    uses: ./.github/workflows/_publish_npm.yml
+    permissions:
+      id-token: write
+      contents: read
+    with:
+      build-cmd: echo "Nothing to build"
+      package-dir: npm
+      dry-run: true
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
   integration-tests:
     needs:
       - build-push-docker

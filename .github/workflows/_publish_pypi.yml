@@ -217,6 +217,7 @@ jobs:
           TEST_REQUIREMENTS: ${{ inputs.test-requirements }}
           TEST_CMD: ${{ inputs.test-cmd }}
           VENV_BIN: ${{ runner.os == 'Windows' && 'Scripts' || 'bin' }}
+          VENV_PYTHON: ${{ runner.os == 'Windows' && 'python.exe' || 'python' }}
         run: |
           set -euo pipefail
           for v in ${PYTHON_VERSIONS}; do
@@ -228,7 +229,7 @@ jobs:
             venv="${RUNNER_TEMP}/venv-${v}"
             uv venv --python "${v}" "${venv}"
             # shellcheck disable=SC2086
-            uv pip install --python "${venv}/${VENV_BIN}/python" "${wheel}" ${TEST_REQUIREMENTS}
+            uv pip install --no-build --python "${venv}/${VENV_BIN}/${VENV_PYTHON}" "${wheel}" ${TEST_REQUIREMENTS}
             (
               # shellcheck disable=SC1090,SC1091
               . "${venv}/${VENV_BIN}/activate"

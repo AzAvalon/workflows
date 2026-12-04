@@ -27,6 +27,7 @@ kubectl, yq, jq and Git LFS, so the workflows install very little.
 | `_clippy_sonar.yml`      | Produces a clippy report for SonarCloud.                                      |
 | `_sonarcloud.yml`        | Sends coverage and clippy reports to SonarCloud.                              |
 | `_publish_cargo.yml`     | Publishes a crate to crates.io.                                               |
+| `_publish_npm.yml`       | Builds and packs an npm package, publishes it to npmjs.com with trusted publishing. |
 | `_publish_pypi.yml`      | Builds and tests the wheels of a maturin project on Linux, macOS and Windows, and the source distribution, for the caller to publish to PyPI. |
 | `_pre_commit.yml`        | Checks the PR title and runs the pre-commit hooks with prek. Rust and Python versions are inputs. |
 | `_release.yml`           | Runs semantic-release.                                                        |
@@ -155,6 +156,36 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 ```
 
+## npm packages
+
+`_publish_npm.yml` runs `setup-cmd` and `build-cmd`, packs the package
+of `package-dir` and prints its files. With `dry-run` it stops there.
+Otherwise it publishes the tarball with npm trusted publishing: no token,
+and a provenance statement when the repository is public. On npmjs.com,
+set the trusted publisher to the caller's workflow file, not this one.
+npm only lets you add a trusted publisher to a package that exists, so
+publish the first version with the `npm-token` secret. The dist-tag is
+`npm-tag`, or by default the prerelease name of the version (`dev` for
+`1.2.0-dev.3`) and `latest` for a release.
+
+```yaml
+jobs:
+  npm:
+    uses: AzAvalon/workflows/.github/workflows/_publish_npm.yml@<sha>
+    permissions:
+      id-token: write # trusted publishing
+      contents: read
+    with:
+      setup-cmd: rustup target add wasm32-unknown-unknown
+      build-cmd: make wasm
+      package-dir: pkg
+      dry-run: ${{ github.event_name != 'release' }}
+      environment: npm
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+```
+
 ## Cleaning up PR packages
 
 Images and charts pushed for a pull request (tags `pr-<N>.*`, chart
@@ -206,6 +237,9 @@ jobs:
   set up on crates.io for the calling repository first.
 - `env-secrets`: optional, the secret environment variables of
   `_tests_app.yml` tests.
+- `npm-token`: npm access token. Without it, `_publish_npm.yml` uses npm
+  trusted publishing; it is needed only for the first version of a
+  package.
 - `sonar-token`: only for SonarCloud.
 
 ## GitHub App

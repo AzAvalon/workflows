@@ -1,3 +1,11 @@
+## [0.3.0](https://github.com/AzAvalon/workflows/compare/0.2.0...0.3.0) (2026-12-04)
+
+### Features
+
+* add _publish_npm.yml to publish npm packages ([224a6c9](https://github.com/AzAvalon/workflows/commit/224a6c980499d93ad1b681d83be03f2e29cab560))
+* add _publish_pypi.yml to build Python wheels ([129cc27](https://github.com/AzAvalon/workflows/commit/129cc27f1429f310c83c6f00ddf2c71567668466))
+* pass env variables and secrets to _tests_app.yml ([054538f](https://github.com/AzAvalon/workflows/commit/054538f66f1c14371d8a50a21486c39aab39ad23))
+
 ## [0.2.0](https://github.com/AzAvalon/workflows/compare/0.1.2...0.2.0) (2026-11-15)
 
 ### Features

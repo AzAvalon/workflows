@@ -8,6 +8,8 @@ ci-setup:
 
 tests-with-coverage:
 	@echo "Running stub tests"
+	@test "$$SMOKE_ENV" = "plain value" || { echo "SMOKE_ENV not set" >&2; exit 1; }
+	@test "$$SMOKE_SECRET" = "it's masked" || { echo "SMOKE_SECRET not set" >&2; exit 1; }
 	@touch coverage.info junit.xml
 	@mkdir -p .cache extra
 	@echo "smoke" > .cache/smoke.txt

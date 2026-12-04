@@ -46,9 +46,13 @@ jobs:
       opt-cache-key: workflows-smoke-${{ matrix.runner }}-${{ github.sha }}
       extra-upload: extra
       skip-save-cache-github: ${{ github.event_name == 'workflow_dispatch' }}
+      env: |
+        SMOKE_ENV=plain value
       github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
     secrets:
       github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+      # not a real secret: checks that the variable reaches the test command
+      env-secrets: '{"SMOKE_SECRET": "it''s masked"}'
 
   chart:
     strategy:

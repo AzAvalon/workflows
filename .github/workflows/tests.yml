@@ -54,6 +54,26 @@ jobs:
       # not a real secret: checks that the variable reaches the test command
       env-secrets: '{"SMOKE_SECRET": "it''s masked"}'
 
+  # a root job container with the runner's / at /host: the disk freed from inside it, the whole
+  # history checked out, no reports made
+  app-container:
+    uses: ./.github/workflows/_tests_app.yml
+    permissions:
+      contents: read
+    with:
+      test-id: workflows-container
+      # renovate: datasource=docker depName=ghcr.io/azavalon/base
+      container-image: ghcr.io/azavalon/base:0.3.0-rust-debian-dev@sha256:90749fd61b6ca8011e98df0ba3c6b8b6b5adaa887d54741e1a0eb5bf75a7717a
+      container-options: --user root -v /:/host
+      free-disk: true
+      reports: false
+      fetch-depth: 0
+      cache-key: container
+      test-cmd: make container-smoke
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
   chart:
     strategy:
       matrix:

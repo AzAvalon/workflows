@@ -1,0 +1,39 @@
+name: Free disk space
+description: >-
+  Deletes the toolchains a GitHub-hosted Ubuntu runner carries and most jobs do not use (Android,
+  .NET, Haskell, CodeQL, Swift, PowerShell: about 25 GB). On the runner it needs root or sudo. In
+  a job container, mount the runner's / (`-v /:/host`), set `root: /host`, and run the container
+  as root (`--user root`): job containers usually have no sudo.
+
+inputs:
+  root:
+    description: "Where the runner's / is: empty on the runner itself, /host in a job container that mounts it there"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: |
+        set -euo pipefail
+        if [ -n "${ROOT}" ] && [ ! -d "${ROOT}/usr" ]; then
+          echo "free-disk: no runner file system at ${ROOT} (job container option -v /:${ROOT})" >&2
+          exit 1
+        fi
+        # root deletes directly; any other user through sudo
+        rm=(rm -rf)
+        if [ "$(id -u)" != 0 ]; then
+          if ! command -v sudo > /dev/null; then
+            echo "free-disk needs root or sudo: run the job container with --user root" >&2
+            exit 1
+          fi
+          rm=(sudo rm -rf)
+        fi
+        df -h "${ROOT:-/}"
+        "${rm[@]}" "${ROOT}/usr/local/lib/android" "${ROOT}/usr/share/dotnet" "${ROOT}/opt/ghc" \
+          "${ROOT}/usr/local/.ghcup" "${ROOT}/opt/hostedtoolcache/CodeQL" "${ROOT}/usr/share/swift" \
+          "${ROOT}/usr/local/share/powershell"
+        df -h "${ROOT:-/}"

@@ -1,3 +1,9 @@
+## [0.4.0](https://github.com/AzAvalon/workflows/compare/0.3.0...0.4.0) (2026-12-05)
+
+### Features
+
+* job container options, disk freeing and optional reports in _tests_app.yml ([#32](https://github.com/AzAvalon/workflows/issues/32)) ([4a1bd1c](https://github.com/AzAvalon/workflows/commit/4a1bd1c77e6349a1058e09a78e7f3293dfb2824d))
+
 ## [0.3.0](https://github.com/AzAvalon/workflows/compare/0.2.0...0.3.0) (2026-12-04)
 
 ### Features

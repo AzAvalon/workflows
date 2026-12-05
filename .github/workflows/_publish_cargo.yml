@@ -1,8 +1,15 @@
 name: Publish Cargo Crate
 
 # Publishes to crates.io. Without a cargo-registry-token secret it uses
-# crates.io trusted publishing (GitHub OIDC): configure the trusted publisher
-# on crates.io for the calling repository and workflow file first.
+# crates.io trusted publishing (GitHub OIDC): on crates.io, set the trusted
+# publisher to the calling repository, the caller's workflow file (not this
+# one: crates.io matches the workflow_ref claim, which names the top-level
+# workflow) and the environment if one is set. crates.io creates the trusted
+# publisher on an existing crate only: publish the first version with the
+# cargo-registry-token secret.
+#
+# The caller grants id-token: write even when it passes a token: a reusable
+# workflow cannot ask for more permissions than its caller gives.
 
 on:
   workflow_call:
@@ -42,6 +49,11 @@ on:
         required: false
         type: string
         default: ""
+      environment:
+        description: "GitHub environment of the publish job (for example crates-io, with required reviewers). Must match the environment of the crates.io trusted publisher, if it has one. Empty means none"
+        required: false
+        type: string
+        default: ""
       pull-lfs:
         description: "Whether to pull Git LFS objects on checkout"
         required: false
@@ -72,6 +84,7 @@ jobs:
     name: Publish Cargo Crate
     runs-on: ${{ inputs.runner }}
     container: ${{ inputs.container-image }}
+    environment: ${{ inputs.environment }}
     permissions:
       id-token: write # crates.io trusted publishing
       contents: read

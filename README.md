@@ -125,7 +125,10 @@ run as root with the runner's `/` at `/host`.
 `reports: false` is for tests that make no `coverage.info` or
 `junit.xml`. `fetch-depth: 0` checks out the whole history with its tags.
 `cache-key` keeps apart the Rust caches of several jobs of one repository
-that build differently (lint, tests, another target).
+that build differently (lint, tests, another target); `cache-workspaces`
+names the Cargo workspaces to cache when it is not the repository root.
+`ref` checks out another commit than the event's, for example a fork's
+pull request head in a `pull_request_target` workflow.
 
 ```yaml
 jobs:

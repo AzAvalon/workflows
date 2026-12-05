@@ -220,7 +220,11 @@ jobs:
       # to any other user (root) unless it is trusted for the whole job.
       - name: Trust the workspace
         if: ${{ inputs.container-image != '' }}
-        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+        run: |
+          # an image without git had the sources downloaded, not cloned
+          if command -v git > /dev/null; then
+            git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+          fi
 
       - name: Generate a token
         id: generate-token

@@ -194,14 +194,22 @@ jobs:
         run: |
           set -euo pipefail
           root=""
-          rm=(sudo rm -rf)
           if [ -n "${CONTAINER_IMAGE}" ]; then
-            if [ ! -d /host/usr ] || [ "$(id -u)" != 0 ]; then
-              echo "free-disk in a job container: container-options --user root -v /:/host" >&2
+            if [ ! -d /host/usr ]; then
+              echo "free-disk in a job container: container-options -v /:/host (and --user root)" >&2
               exit 1
             fi
             root=/host
-            rm=(rm -rf)
+          fi
+          # root deletes directly; any other user through sudo, which job
+          # containers usually lack
+          rm=(rm -rf)
+          if [ "$(id -u)" != 0 ]; then
+            if ! command -v sudo > /dev/null; then
+              echo "free-disk needs root or sudo: run the job container with --user root" >&2
+              exit 1
+            fi
+            rm=(sudo rm -rf)
           fi
           df -h "${root:-/}"
           "${rm[@]}" "${root}/usr/local/lib/android" "${root}/usr/share/dotnet" "${root}/opt/ghc" \

@@ -215,6 +215,13 @@ jobs:
           fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
 
+      # The checkout trusts the workspace for its own commands only. In a job
+      # container the workspace belongs to the runner's user: git refuses it
+      # to any other user (root) unless it is trusted for the whole job.
+      - name: Trust the workspace
+        if: ${{ inputs.container-image != '' }}
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
       - name: Generate a token
         id: generate-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3

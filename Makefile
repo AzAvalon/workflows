@@ -15,6 +15,15 @@ tests-with-coverage:
 	@echo "smoke" > .cache/smoke.txt
 	@echo "smoke" > extra/smoke.txt
 
+# The container job of the smoke tests: root, the runner's / at /host with the
+# toolchains free-disk removes gone, the whole history checked out, no reports.
+container-smoke:
+	@test "$$(id -u)" = 0 || { echo "not root" >&2; exit 1; }
+	@test -d /host/usr || { echo "no /host" >&2; exit 1; }
+	@test ! -e /host/usr/share/dotnet || { echo "dotnet still there" >&2; exit 1; }
+	@test "$$(git rev-list --count HEAD)" -gt 1 || { echo "shallow checkout" >&2; exit 1; }
+	@echo "container smoke ok"
+
 ci-post-run:
 	@echo "Post run done"
 

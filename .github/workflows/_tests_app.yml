@@ -31,6 +31,31 @@ on:
         default: ""
         required: false
         type: string
+      container-options:
+        description: "Options of the job container (docker create), for example --user root -v /:/host. Needs container-image"
+        default: ""
+        required: false
+        type: string
+      free-disk:
+        description: "Delete the runner's unused toolchains (~25 GB) first. In a job container: needs container-options --user root -v /:/host"
+        default: false
+        required: false
+        type: boolean
+      reports:
+        description: "Rename and upload coverage.info and junit.xml after the tests. false: the tests make no reports"
+        default: true
+        required: false
+        type: boolean
+      fetch-depth:
+        description: "Commits to check out, 0 for the whole history with its tags"
+        default: 1
+        required: false
+        type: number
+      cache-key:
+        description: "Extra key of the Rust cache, for callers that run several jobs of different builds"
+        default: ""
+        required: false
+        type: string
       use-redis-image:
         default: "" # mirror.gcr.io/library/redis:8
         required: false
@@ -104,7 +129,9 @@ jobs:
   app:
     name: App Tests
     runs-on: ${{ inputs.runner }}
-    container: ${{ inputs.container-image }}
+    container:
+      image: ${{ inputs.container-image }}
+      options: ${{ inputs.container-options }}
     permissions:
       contents: read
     env:
@@ -156,9 +183,37 @@ jobs:
           --health-retries=10
 
     steps:
+      # GitHub-hosted runners carry toolchains most jobs do not use. In a job
+      # container they are reached through the runner's / mounted at /host,
+      # which needs the container to run as root.
+      - name: Free disk space
+        if: ${{ inputs.free-disk }}
+        shell: bash
+        env:
+          CONTAINER_IMAGE: ${{ inputs.container-image }}
+        run: |
+          set -euo pipefail
+          root=""
+          rm=(sudo rm -rf)
+          if [ -n "${CONTAINER_IMAGE}" ]; then
+            if [ ! -d /host/usr ] || [ "$(id -u)" != 0 ]; then
+              echo "free-disk in a job container: container-options --user root -v /:/host" >&2
+              exit 1
+            fi
+            root=/host
+            rm=(rm -rf)
+          fi
+          df -h "${root:-/}"
+          "${rm[@]}" "${root}/usr/local/lib/android" "${root}/usr/share/dotnet" "${root}/opt/ghc" \
+            "${root}/usr/local/.ghcup" "${root}/opt/hostedtoolcache/CodeQL" "${root}/usr/share/swift" \
+            "${root}/usr/local/share/powershell"
+          df -h "${root:-/}"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           lfs: ${{ inputs.pull-lfs }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
 
       - name: Generate a token
         id: generate-token
@@ -177,6 +232,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          key: ${{ inputs.cache-key }}
           save-if: ${{ inputs.skip-save-cache-github == false }}
 
       - name: Optional cache
@@ -284,7 +340,7 @@ jobs:
           ${{ inputs.post-test-cmd }}
 
       - name: Rename reports
-        if: ${{ always() }}
+        if: ${{ always() && inputs.reports }}
         run: |
           # Debug info embeds the absolute workspace path in coverage.info's SF:
           # entries instead of a path relative to the repo root, so SonarCloud
@@ -294,7 +350,7 @@ jobs:
           mv junit.xml ${{ inputs.test-id }}.junit.xml
 
       - name: Upload reports
-        if: ${{ always() }}
+        if: ${{ always() && inputs.reports }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: reports-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.test-id }}

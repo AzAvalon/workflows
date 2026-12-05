@@ -22,7 +22,7 @@ kubectl, yq, jq and Git LFS, so the workflows install very little.
 | `_publish_chart.yml`     | Packages a Helm chart and pushes it to GHCR as an OCI artifact.              |
 | `_tests_chart.yml`       | `helm lint`, `helm template` and `kubeconform` on a chart.                    |
 | `_integration_tests.yml` | Installs the chart in a kind cluster on the runner and waits until it is ready. |
-| `_tests_app.yml`         | Runs `make` setup/test targets with optional service containers and environment variables, uploads coverage and JUnit reports. |
+| `_tests_app.yml`         | Runs `make` setup/test targets, on the runner or in a job container, with optional service containers and environment variables, uploads coverage and JUnit reports. |
 | `_clippy.yml`            | Runs clippy `--fix` and rustfmt, opens an automatic PR with the changes.     |
 | `_clippy_sonar.yml`      | Produces a clippy report for SonarCloud.                                      |
 | `_sonarcloud.yml`        | Sends coverage and clippy reports to SonarCloud.                              |
@@ -111,6 +111,41 @@ jobs:
       env-secrets: |
         AWS_ACCESS_KEY_ID=${{ secrets.TEST_AWS_ACCESS_KEY_ID }}
         AWS_SECRET_ACCESS_KEY=${{ secrets.TEST_AWS_SECRET_ACCESS_KEY }}
+```
+
+## Test jobs in a container
+
+`_tests_app.yml` runs in `container-image` when one is given, with the
+`docker create` options of `container-options`. `free-disk: true` deletes
+the runner's preinstalled toolchains the tests do not use (Android, .NET,
+Haskell, CodeQL, Swift, PowerShell: about 25 GB) before the checkout. On
+the runner it uses sudo; in a job container it needs the container to
+run as root with the runner's `/` at `/host`.
+
+`reports: false` is for tests that make no `coverage.info` or
+`junit.xml`. `fetch-depth: 0` checks out the whole history with its tags.
+`cache-key` keeps apart the Rust caches of several jobs of one repository
+that build differently (lint, tests, another target).
+
+```yaml
+jobs:
+  slides:
+    uses: AzAvalon/workflows/.github/workflows/_tests_app.yml@<sha>
+    permissions:
+      contents: read
+    with:
+      test-id: slides
+      container-image: ghcr.io/azavalon/base:<version>-rust-debian-dev@sha256:<digest>
+      container-options: --user root -v /:/host
+      free-disk: true
+      reports: false
+      cache-key: slides
+      setup-cmd: make pull-slides
+      test-cmd: make test-slides
+      post-test-cmd: "true"
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 ```
 
 ## Python packages

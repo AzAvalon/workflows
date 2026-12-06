@@ -26,7 +26,7 @@ kubectl, yq, jq and Git LFS, so the workflows install very little.
 | `_clippy.yml`            | Runs clippy `--fix` and rustfmt, opens an automatic PR with the changes.     |
 | `_clippy_sonar.yml`      | Produces a clippy report for SonarCloud.                                      |
 | `_sonarcloud.yml`        | Sends coverage and clippy reports to SonarCloud.                              |
-| `_publish_cargo.yml`     | Publishes a crate to crates.io.                                               |
+| `_publish_cargo.yml`     | Publishes a crate to crates.io with trusted publishing or a token.            |
 | `_publish_npm.yml`       | Builds and packs an npm package, publishes it to npmjs.com with trusted publishing. |
 | `_publish_pypi.yml`      | Builds and tests the wheels of a maturin project on Linux, macOS and Windows, and the source distribution, for the caller to publish to PyPI. |
 | `_pre_commit.yml`        | Checks the PR title and runs the pre-commit hooks with prek. Rust and Python versions are inputs. |
@@ -224,6 +224,38 @@ jobs:
       github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 ```
 
+## Rust crates
+
+`_publish_cargo.yml` runs `cargo publish` for `manifest-path` (and
+`package` in a workspace). With `dry-run` it builds and verifies the
+crate without uploading. Otherwise it publishes with crates.io trusted
+publishing: no token, a short-lived one is exchanged for the job's GitHub
+OIDC token. On crates.io (crate settings, Trusted Publishing), add a
+GitHub publisher with the calling repository, the caller's workflow file
+(for example `release.yml`, not `_publish_cargo.yml`) and, if set, the
+`environment`. crates.io only lets you add a trusted publisher to a crate
+that exists, so publish the first version with the `cargo-registry-token`
+secret. Once trusted publishing works, you can tick "require trusted
+publishing" on crates.io and drop the token.
+
+The caller always grants `id-token: write`, token or not.
+
+```yaml
+jobs:
+  cargo:
+    uses: AzAvalon/workflows/.github/workflows/_publish_cargo.yml@<sha>
+    permissions:
+      id-token: write # trusted publishing
+      contents: read
+    with:
+      manifest-path: Cargo.toml
+      dry-run: ${{ github.event_name != 'release' }}
+      environment: crates-io
+      github-client-id: ${{ vars.CI_APP_CLIENT_ID }}
+    secrets:
+      github-private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+```
+
 ## Cleaning up PR packages
 
 Images and charts pushed for a pull request (tags `pr-<N>.*`, chart
@@ -271,8 +303,8 @@ jobs:
   asks the App only for the scopes it needs (for example `contents: read`
   for builds, `contents`/`issues`/`pull-requests: write` for releases).
 - `cargo-registry-token`: crates.io token. Without it,
-  `_publish_cargo.yml` uses crates.io trusted publishing, which must be
-  set up on crates.io for the calling repository first.
+  `_publish_cargo.yml` uses crates.io trusted publishing; it is needed
+  only for the first version of a crate.
 - `env-secrets`: optional, the secret environment variables of
   `_tests_app.yml` tests.
 - `npm-token`: npm access token. Without it, `_publish_npm.yml` uses npm

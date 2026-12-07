@@ -1,3 +1,9 @@
+## [0.5.0](https://github.com/AzAvalon/workflows/compare/0.4.0...0.5.0) (2026-12-07)
+
+### Features
+
+* **cargo:** environment input and trusted publishing docs for _publish_cargo.yml ([#33](https://github.com/AzAvalon/workflows/issues/33)) ([b6adabb](https://github.com/AzAvalon/workflows/commit/b6adabb64b13c2772b99836c93015a13e91b3adf))
+
 ## [0.4.0](https://github.com/AzAvalon/workflows/compare/0.3.0...0.4.0) (2026-12-05)
 
 ### Features

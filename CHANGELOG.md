@@ -1,3 +1,9 @@
+## [0.6.0](https://github.com/AzAvalon/workflows/compare/0.5.0...0.6.0) (2026-12-14)
+
+### Features
+
+* opt-cache-hash-files input in _tests_app.yml ([#34](https://github.com/AzAvalon/workflows/issues/34)) ([9c528af](https://github.com/AzAvalon/workflows/commit/9c528af045c6ed086b10aea8f546d5cd1a9e5304))
+
 ## [0.5.0](https://github.com/AzAvalon/workflows/compare/0.4.0...0.5.0) (2026-12-07)
 
 ### Features

@@ -14,6 +14,11 @@ on:
         default: ""
         required: false
         type: string
+      opt-cache-hash-files:
+        description: "Globs (hashFiles syntax, one pattern per line) of files whose hash is appended to opt-cache-key, so the cache is renewed when they change. Empty: the key as given"
+        default: ""
+        required: false
+        type: string
       setup-cmd:
         default: "make ci-setup"
         required: false
@@ -272,7 +277,7 @@ jobs:
         with:
           path: |
             ${{ inputs.opt-cache-path }}
-          key: ${{ inputs.opt-cache-key }}
+          key: ${{ inputs.opt-cache-hash-files != '' && format('{0}-{1}', inputs.opt-cache-key, hashFiles(inputs.opt-cache-hash-files)) || inputs.opt-cache-key }}
 
       # Turns the env input and the env-secrets secret into a shell file that
       # only the setup, test and post-test steps source, so the secrets do not

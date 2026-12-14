@@ -127,6 +127,9 @@ run as root with the runner's `/` at `/host`.
 `cache-key` keeps apart the Rust caches of several jobs of one repository
 that build differently (lint, tests, another target); `cache-workspaces`
 names the Cargo workspaces to cache when it is not the repository root.
+`opt-cache-path` and `opt-cache-key` cache any other directory (test data, a
+corpus); `opt-cache-hash-files` (hashFiles globs, one per line) appends the
+hash of those files to the key, so the cache is renewed when they change.
 `ref` checks out another commit than the event's, for example a fork's
 pull request head in a `pull_request_target` workflow.
 

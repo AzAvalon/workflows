@@ -1,3 +1,10 @@
+## [0.6.1](https://github.com/AzAvalon/workflows/compare/0.6.0...0.6.1) (2026-12-31)
+
+### Bug Fixes
+
+* **npm:** find the package when only the publish job is re-run ([23e952e](https://github.com/AzAvalon/workflows/commit/23e952e94518b54fc3951af1a678255250da9210))
+* **pypi:** build the macOS wheels on macos-26 by default ([8ee4f12](https://github.com/AzAvalon/workflows/commit/8ee4f1205e1d0adfe9922672dfada34d896e67bf))
+
 ## [0.6.0](https://github.com/AzAvalon/workflows/compare/0.5.0...0.6.0) (2026-12-14)
 
 ### Features
